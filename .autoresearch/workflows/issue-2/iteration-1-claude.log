@@ -1,0 +1,32 @@
+已完成本轮子任务 T-001，实现集中在 CLI 解析阶段。
+
+任务清单：
+- [x] 阅读相关代码并确认 CLI 参数当前行为
+- [x] 在 argparse 阶段为数值参数添加最小值校验
+- [x] 运行相关验证并总结本次迭代经验
+
+本次修改：
+- 在 `main.py:9` 新增 `positive_int()`，用于统一校验 CLI 数值参数必须 `>= 1`。
+- 在 `main.py:23` 和 `main.py:29` 将 `--concurrency`、`--max-pages` 的 `type` 改为 `positive_int`，让非法值在 `argparse` 阶段直接失败。
+- 在 `main.py:74` 移除了 `concurrency=max(1, args.concurrency)` 的静默兜底，改为直接使用已校验的参数值。
+- 在 `README.md:117` 补充说明：`--concurrency` 和 `--max-pages` 若小于 1，会在 scraping 开始前直接报错退出。
+- 新增测试文件 `tests/test_cli_validation.py`，覆盖：
+  - `--concurrency` 为 `0`、`-1` 时失败
+  - `--max-pages` 为 `0`、`-1` 时失败
+  - 合法值可正常解析
+
+验证结果：
+- 通过显式 Python 3.11 可执行文件完成了 CLI 实测：
+  - `main.py --concurrency 0` 会立即报错：`argument --concurrency: değeri 1 veya daha büyük bir tam sayı olmalıdır`
+  - `main.py --max-pages 0` 会立即报错：`argument --max-pages: değeri 1 veya daha büyük bir tam sayı olmalıdır`
+  - 合法值解析验证输出为 `3 5`
+- `pytest` 自动化测试文件已写好，但当前环境缺少 `pytest` 模块，所以未能在本机实际跑通该测试命令。
+
+额外沉淀：
+- 已创建 `CLAUDE.md`，记录本项目中“CLI 数值参数优先在 argparse 阶段校验”的可复用约定。
+
+## Learnings
+
+- **模式**: 这个项目的 CLI 入口集中在 `main.py`，参数约束放在 `build_parser()` 里最合适，能在 scraping 启动前失败。
+- **踩坑**: 当前 shell 默认 `python`/`python3` 指向损坏的 MSYS 解释器，验证时需要显式使用可用的 Windows Python 3.11 路径。
+- **经验**: 对 `argparse` 的数值参数，优先用自定义 `type` 做边界校验，比在业务调用前用 `max()` 之类静默修正更符合“fail fast + 可操作报错”的 CLI 设计。

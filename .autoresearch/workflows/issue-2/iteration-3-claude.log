@@ -1,0 +1,40 @@
+已按审核反馈完成 T-002 的修复，先给出任务清单，再汇总结果。
+
+任务清单：
+- [x] 审阅 `main.py` 和现有 CLI 校验测试，确认缺失覆盖点
+- [x] 补充 `tests/test_cli_validation.py` 中缺失的默认值、非整数输入、以及“解析失败即不进入 scraping”测试
+- [x] 尝试运行相关测试并检查环境限制
+- [x] 更新仓库级 `CLAUDE.md`，记录本次可复用约定
+
+本次修改：
+- 在 `tests/test_cli_validation.py:22` 新增 `--concurrency` 的非整数输入测试，覆盖 `abc` 和 `1.5`
+- 在 `tests/test_cli_validation.py:48` 新增 `--max-pages` 的非整数输入测试，覆盖 `abc` 和 `1.5`
+- 在 `tests/test_cli_validation.py:72` 新增 `--max-pages` 未提供时默认保持 `None` 的测试
+- 在 `tests/test_cli_validation.py:81` 新增入口边界测试，使用 `AsyncMock` 替换 `main.async_main`，直接验证非法参数在 `parse_args()` 阶段失败后不会触发 scraping 路径
+- 在 `CLAUDE.md:10` 附近补充了两条项目知识：
+  - `--max-pages` 测试需要覆盖未提供时默认 `None`
+  - CLI 校验测试除了断言 `SystemExit(2)`，还应显式验证不会进入 `async_main()` 等 scraping 路径
+
+实现结果对应审核意见：
+- 严重问题 1 已修复：补上了 `--max-pages` 默认值分支测试
+- 严重问题 2 已修复：补上了“解析失败即停止，不进入 scraping 逻辑”的直接验证
+- 一般问题 3 已修复：补上了 `--concurrency` 和 `--max-pages` 的非整数非法输入测试
+
+测试验证情况：
+- 已确认当前环境与既有经验一致：
+  - MSYS 的 `python/python3` 仍然损坏，无法运行测试
+  - Windows Python 3.11 可用：`/c/Users/STDYO3~1/AppData/Local/Programs/Python/Python311/python.exe`
+  - 但该解释器当前未安装 `pytest`，因此无法在本地完成实际执行
+- 尝试结果：
+  - `python -m pytest ...` 失败，原因是 MSYS Python 缺少标准库编码模块
+  - `Python311/python.exe -m pytest ...` 失败，原因是 `No module named pytest`
+
+涉及文件：
+- `tests/test_cli_validation.py:1`
+- `CLAUDE.md:8`
+
+## Learnings
+
+- **模式**: 这个项目的 CLI 数值参数测试不仅要覆盖合法值和下界非法值，还要显式覆盖 `--max-pages` 未提供时保持 `None` 的默认分支。
+- **踩坑**: 仅用 `parser.parse_args()` 断言 `SystemExit(2)` 还不够；验收里如果要求“不会进入后续 scraping 逻辑”，测试需要在入口边界通过 mock `async_main()` 或后续调用来直接锁定。
+- **经验**: 当前仓库环境下，测试验证要优先依赖 Windows Python 解释器；但执行前还需要确认该解释器里已安装 `pytest`，否则会出现“解释器可用但测试框架缺失”的假阳性阻塞。

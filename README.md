@@ -1,100 +1,119 @@
 # Sahibinden.com Web Scraper
 
-Bu proje, Sahibinden.com web sitesinden araç ilan verilerini toplamak için Python tabanlı bir web kazıyıcı(scrape) sağlar. Nodriver tarayıcı otomasyonu ve SQLite3 veya Postresql veri saklama için kullanılmaktadır.
-
----
+Bu proje, Sahibinden araç ilanlarını Python + Playwright ile toplayıp SQLite veya PostgreSQL veritabanına kaydeder. Scrape tamamlandıktan sonra ham ilan verisini CSV olarak dışa aktarabilir ve marka/model bazında ortalama fiyat analizi üretebilir.
 
 ## Özellikler
 
-- **Otomatik Veri Çekme**: Sahibinden.com'da gezinir, filtre uygular ve araç ilanlarını çeker.
-- **Veri Depolama**: Çekilen veriler SQLite3 veya Postresql veritabanına kaydeder.
-- **Özelleştirilebilir Filtreler**: Araç modeli, yıl aralığı, şanzıman türü ve motor hacmine göre filtreleme yapabilir.
-
----
+- Playwright tabanlı tarayıcı otomasyonu
+- Kalıcı tarayıcı oturumu ile daha stabil scraping akışı
+- 10 paralel tab desteği
+- SQLite veya PostgreSQL kayıt desteği
+- Ham ilan CSV export
+- Marka/model bazlı ortalama fiyat analizi
+- Yıl, motor hacmi ve vites filtresi
 
 ## Gereksinimler
 
-- `Python 3.x`
-- `Chrome`
-- `DB Browser?`
-- `PostreSQL?`
+- Python 3.10+
+- Chromium tabanlı Playwright browser
+- SQLite veya PostgreSQL
 
----
+## Kurulum
 
-### Python Kütüphaneleri
+```bash
+git clone https://github.com/0Baris/sahibinden-scraper.git
+cd sahibinden-scraper
+pip install -r requirements.txt
+playwright install chromium
+```
 
-Kullanılan python kütüphaneleri.
+`.env` dosyasını düzenleyin:
 
-- `nodriver`
-- `undetected_chromedriver`
-- `bs4`
-- `psycopg2`
+```env
+DB_TYPE=sqlite
+SQLITE_DB_PATH=sahibinden.db
 
----
-
-### PostgreSQL -- **İsteğe bağlı!** -- SQLite mevcuttur.
-Bu projede PostreSQL kullanılmaktadır, internetten kurulum sağlayabilirsiniz.
-
-1. `postgres` adlı bir veritabanı oluşturun (veya bağlantı ayarlarını scriptte düzenleyin).
-2. Varsayılan script bilgileri:
-    - Host: `localhost`
-    - Port: `5432`
-    - Kullanıcı: `postgres`
-    - Şifre: `1234`
-
----
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=postgres
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=1234
+```
 
 ## Kullanım
 
-1. Depoyu klonlayın:
+Temel scrape:
+
 ```bash
-git clone https://github.com/0Baris/sahibinden-scraper.git
+python main.py --search "Renault Clio"
 ```
+
+Filtrelerle birlikte:
+
 ```bash
-cd sahibinden-scraper
+python main.py \
+  --search "Renault Clio" \
+  --year-min 2016 \
+  --year-max 2018 \
+  --engine 1.5 \
+  --transmission Otomatik
 ```
+
+10 paralel tab ile belirli sayfa limiti koyarak çalıştırma:
+
 ```bash
-pip install -r requirements.txt
+python main.py --search "Volkswagen Golf" --concurrency 10 --max-pages 5
 ```
 
-2. main.py'de **belirtilen yerleri** özelleştirin:
+Ham veriyi CSV dışa aktarma:
 
-##### `main(arama, yıl_min, yıl_max, motor_hacmi, vites)`
-
-```python
-arama = "Volkswagen Golf"  # Arama yapmak istediğiniz kelime veya model adı.
-yıl_min = "2012"           # Opsiyonel: Minimum yıl.
-yıl_max = ""               # Opsiyonel: Maksimum yıl.
-motor_hacmi = ""           # Opsiyonel: Motor hacmi filtresi (örnek: "1.6").
-vites = "Otomatik"         # Opsiyonel: Şanzıman türü ("Manuel" veya "Otomatik").
-```
-
-3. Paylaşılan .env Dosyasını düzenleyin.
 ```bash
-# Veritabanı tercihi "sqlite" veya "postgres" başka bir şey denemeyin hata alırsınız.
-DB_TYPE=postgres
-
-# SQLite veritabanı ismi.
-SQLITE_DB_PATH=sahibinden.db
-
-# PostreSQL yapılandırması.
-POSTGRES_HOST=localhost
-POSTGRES_PORT=5432
-POSTGRES_DB=veritabanı_ismi
-POSTGRES_USER=kullanıcı_adı
-POSTGRES_PASSWORD=sifre
+python main.py \
+  --search "Renault Clio" \
+  --export-csv exports/ilanlar.csv
 ```
 
+Marka/model ortalama fiyat analizi:
 
-4. Dosyayı çalıştırın:
 ```bash
-python main.py
+python main.py \
+  --search "Renault Clio" \
+  --print-analysis \
+  --export-avg-csv exports/ortalama-fiyatlar.csv
 ```
 
-5. Veriler tercih ettiğiniz veritabanına kaydedilecektir.
+Tarayıcıyı görünmez çalıştırmak için:
 
----
+```bash
+python main.py --search "Renault Clio" --headless
+```
 
-## İletişim
+## Çıktılar
 
-Herhangi bir geri bildiriminiz veya sorununuz varsa bariscem@proton.me adresinden bana ulaşabilirsiniz.
+Ham CSV şu alanları içerir:
+
+- `baslik`
+- `marka`
+- `model`
+- `motor`
+- `renk`
+- `yil`
+- `kilometre`
+- `fiyat`
+- `tarih`
+- `adres`
+- `resim_url`
+
+Analiz CSV şu alanları içerir:
+
+- `marka`
+- `model`
+- `ilan_sayisi`
+- `ortalama_fiyat`
+
+## Notlar
+
+- Kalıcı tarayıcı oturumu `.playwright-state/` altında tutulur.
+- Site challenge veya hız kısıtı gösterirse scraper kontrollü şekilde bekleyip yeniden dener.
+- `--concurrency` ve `--max-pages` parametreleri verildiğinde `1` veya daha büyük olmalıdır; aksi durumda CLI scrape başlamadan önce açıklayıcı bir hata ile durur.
+- İlk doğrulama için `--max-pages 1` veya `--max-pages 2` ile smoke test yapmanız iyi olur.

@@ -1,0 +1,58 @@
+基于 Issue #2 的目标和当前代码现状，我建议拆成 **3 个可独立完成** 的子任务，顺序上先补齐 CLI 参数校验逻辑，再补测试，最后更新 README。这样每个子任务都能在一次迭代内闭环验证，而且依赖关系清晰。
+
+从现有代码看，参数入口集中在 `main.py:9-18` 的 `build_parser()`，当前 `--concurrency` 和 `--max-pages` 只做了 `type=int` 转换，其中 `concurrency` 还在 `main.py:58` 被 `max(1, args.concurrency)` 静默兜底。这说明现在即使传入 `0` 或负数，也不会以“清晰 CLI 错误”失败退出，而是被悄悄改成 `1`，这与 Issue 的“fail fast + actionable error message”不一致。README 中也有 `--concurrency` / `--max-pages` 的使用示例，因此文档更新应作为独立收尾子任务。
+
+建议的拆分如下：
+
+1. **先改 CLI 校验实现**  
+   把“数值必须 ≥ 1”的规则前置到参数解析阶段，而不是在运行 scrape 前静默修正。这样能最直接满足 acceptance criteria。
+
+2. **再补参数校验测试**  
+   当前仓库里没有明显的 pytest 配置或测试文件，因此最好单独补一组围绕 `build_parser()` / `parse_args()` 的测试，覆盖合法值、非法值、以及 `--max-pages` 未传时的兼容行为。
+
+3. **最后更新 README 用法说明**  
+   如果 CLI 的行为从“静默兜底”变成“直接报错退出”，README 里应明确写出这两个参数必须大于等于 1，避免用户困惑。
+
+```json
+{
+  "issueNumber": 2,
+  "subtasks": [
+    {
+      "id": "T-001",
+      "title": "在 CLI 解析阶段为数值参数添加最小值校验",
+      "description": "修改 main.py 中的 argparse 参数定义，让 --concurrency 和 --max-pages 在命令行解析阶段就校验数值范围。--concurrency 必须大于等于 1；--max-pages 在提供时也必须大于等于 1。对非法输入返回清晰、可操作的错误信息，并移除当前对 concurrency 的静默兜底行为，确保无效参数在 scraping 开始前失败。",
+      "acceptanceCriteria": [
+        "传入 --concurrency 0 或负数时，CLI 立即报错退出，错误信息明确说明该参数必须大于等于 1",
+        "传入 --max-pages 0 或负数时，CLI 立即报错退出，错误信息明确说明该参数必须大于等于 1",
+        "传入合法整数时，CLI 行为与当前有效路径保持兼容，不影响正常抓取流程"
+      ],
+      "priority": 1,
+      "passes": false
+    },
+    {
+      "id": "T-002",
+      "title": "为数值参数校验补充命令行解析测试",
+      "description": "新增针对 CLI 参数解析的测试，重点覆盖 --concurrency 和 --max-pages 的合法值、非法值、以及 --max-pages 未传时的默认行为。测试应直接验证 argparse 的成功解析或失败退出，并检查错误路径是否符合预期。",
+      "acceptanceCriteria": [
+        "测试覆盖 --concurrency 的合法值与非法值场景",
+        "测试覆盖 --max-pages 的合法值、非法值和未提供场景",
+        "测试能验证非法输入会在解析阶段失败，而不是进入 scraping 逻辑"
+      ],
+      "priority": 2,
+      "passes": false
+    },
+    {
+      "id": "T-003",
+      "title": "更新 README 中的 CLI 使用说明",
+      "description": "检查并更新 README 中涉及 --concurrency 和 --max-pages 的用法说明，补充这两个参数的取值约束，明确它们必须为大于等于 1 的整数，避免用户误以为 0 或负数会被自动修正。",
+      "acceptanceCriteria": [
+        "README 中与 --concurrency 和 --max-pages 相关的使用说明已反映新的校验行为",
+        "文档明确说明这两个参数必须为大于等于 1 的整数",
+        "现有示例命令保持可用且与实际 CLI 行为一致"
+      ],
+      "priority": 3,
+      "passes": false
+    }
+  ]
+}
+```

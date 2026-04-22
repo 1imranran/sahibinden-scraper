@@ -1,0 +1,133 @@
+## 审核报告
+
+### Issue
+- 编号: #2
+- 标题: Add CLI validation for numeric arguments
+- 迭代次数: 2
+
+---
+
+### 总体评价
+
+**评分: 78/100**
+
+当前子任务只部分达成验收目标：`--concurrency` 和 `--max-pages` 的下界非法值与合法值已覆盖，但 `--max-pages` 未传时的默认行为没有测试，而且“非法输入在解析阶段失败、不会进入 scraping 逻辑”这一点也没有被直接锁定，因此本子任务当前不达标。
+
+---
+
+### 严重问题 (必须修复)
+
+#### 问题 1: 缺少 `--max-pages` 未传场景测试，未满足明确验收条件
+
+**位置**: `tests/test_cli_validation.py:32`
+
+**问题描述**:  
+验收条件明确要求覆盖 `--max-pages` 的“合法值、非法值和未提供场景”。目前测试文件只验证了传入合法值 `5` 和非法值 `0/-1`，没有验证未传 `--max-pages` 时 `args.max_pages` 保持默认 `None` 的行为。
+
+**代码片段**:
+```python
+def test_valid_numeric_arguments_are_accepted():
+    parser = build_parser()
+
+    args = parser.parse_args(
+        ["--search", "Renault Clio", "--concurrency", "3", "--max-pages", "5"]
+    )
+
+    assert args.concurrency == 3
+    assert args.max_pages == 5
+```
+
+**建议修复**:
+```python
+def test_max_pages_defaults_to_none_when_not_provided():
+    parser = build_parser()
+
+    args = parser.parse_args(["--search", "Renault Clio", "--concurrency", "3"])
+
+    assert args.concurrency == 3
+    assert args.max_pages is None
+```
+
+**原因**:  
+这是子任务描述里点名要求的行为。如果没有这条测试，后续有人把 `--max-pages` 改成别的默认值时，回归不会被发现。
+
+---
+
+#### 问题 2: 没有直接验证“解析失败即停止，不进入 scraping 逻辑”
+
+**位置**: `tests/test_cli_validation.py:6`, `tests/test_cli_validation.py:19`
+
+**问题描述**:  
+当前测试通过 `parser.parse_args(...)` 验证了 `argparse` 会 `SystemExit(2)`，这说明解析阶段确实失败；但验收条件还要求测试能验证非法输入不会进入 scraping 逻辑。现有测试没有对 `async_main()` / `scrape_sahibinden()` 的调用边界做任何断言，因此这一条是间接满足，不是直接验证。
+
+**建议修复**:  
+增加一个以 CLI 入口为边界的测试，mock 掉 `scrape_sahibinden`，并断言非法参数在 `parse_args()` 阶段抛错后不会触发后续调用。比如：
+
+```python
+def test_invalid_concurrency_fails_before_scraping_starts(mocker):
+    parser = build_parser()
+    scrape_mock = mocker.patch("main.scrape_sahibinden")
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--search", "Renault Clio", "--concurrency", "0"])
+
+    scrape_mock.assert_not_called()
+```
+
+如果想更严谨，也可以补一个入口层测试，把“parse + conditional async_main 调用”放在同一个测试里验证。
+
+**原因**:  
+子任务要求的是“测试能验证”，而不是靠代码阅读推断。当前测试只能证明参数解析失败，不能显式证明 scraping 路径未被触达。
+
+---
+
+### 一般问题 (建议修复)
+
+#### 问题 3: 非整数非法输入未覆盖，错误路径还不够完整
+
+**位置**: `tests/test_cli_validation.py:6`
+
+**问题描述**:  
+目前只覆盖了数值下界错误（`0`、`-1`），没有覆盖 `abc`、`1.5` 这类类型错误输入。
+
+**建议修复**:
+```python
+@pytest.mark.parametrize("value", ["abc", "1.5"])
+def test_concurrency_rejects_non_integer_values(value, capsys):
+    parser = build_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["--search", "Renault Clio", "--concurrency", value])
+
+    assert exc_info.value.code == 2
+    assert "--concurrency" in capsys.readouterr().err
+```
+
+`--max-pages` 也建议补同类测试。
+
+**原因**:  
+这类输入同样属于 CLI 解析层应兜住的非法值，补上后回归保护会更完整。
+
+---
+
+### 建议改进 (可选)
+
+- 可以把合法路径测试拆成两个更聚焦的用例：一个专测 `--concurrency` 合法值，一个专测 `--max-pages` 合法值/默认值，失败时更容易定位。
+- 对错误输出可同时断言参数名和 `invalid` / 自定义错误片段，提升回归稳定性。
+
+---
+
+### 审核结论
+
+- [ ] 通过 - 代码质量达标，可以进入人工审核
+- [x] 需要修改 - 存在必须修复的问题
+- [ ] 阻塞 - 存在严重问题，需要重新设计
+
+**下一步行动**:  
+请先补齐 `--max-pages` 未传场景测试，并增加一条能够直接证明“非法参数在解析阶段失败，scraping 不会启动”的测试；补完后再重新审核。当前分数未达到达标线 85。
+
+## Learnings
+
+- **模式**: 这个项目的 CLI 校验边界集中在 `main.py:16` 的 `build_parser()`，测试应直接围绕 `parser.parse_args(...)` 做，而不是绕到 scraping 业务层。
+- **踩坑**: 当前环境里的 `py` 命令不可用，说明执行测试时不能假设 Windows launcher 一定存在；如果后续要跑测试，需要先确认实际可用解释器路径。
+- **经验**: 对 argparse 子任务的验收，不能只看“报错了没有”，还要逐条对照需求检查默认值分支和“失败即不进入后续逻辑”的可验证性，否则很容易出现“看起来差不多、其实没验全”的情况。

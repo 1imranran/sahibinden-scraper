@@ -1,0 +1,109 @@
+## 审核报告
+
+### Issue
+- 编号: #2
+- 标题: Add CLI validation for numeric arguments
+- 迭代次数: 1
+
+---
+
+### 总体评价
+
+**评分: 91/100**
+
+该子任务实现达成了验收目标：`--concurrency` 和 `--max-pages` 已在 `argparse` 解析阶段完成最小值校验，非法输入会在 scraping 启动前直接失败，且 README 说明已同步更新。测试覆盖了核心错误路径和合法路径，整体质量达标。
+
+---
+
+### 严重问题 (必须修复)
+
+无。
+
+---
+
+### 一般问题 (建议修复)
+
+#### 问题 1: 非整数输入路径尚未被测试覆盖
+
+**位置**: `tests/test_cli_validation.py:6`
+
+**问题描述**:  
+当前测试覆盖了 `0` 和负数两类下界错误，也覆盖了合法整数路径，但没有验证诸如 `abc` 这类非整数输入时的 CLI 报错行为。虽然 `argparse + int()` 当前会正确失败，但这条回归路径对 CLI 参数校验同样重要。
+
+**建议修复**:
+为两个参数各补一组非整数输入测试，例如：
+```python
+@pytest.mark.parametrize("flag", ["--concurrency", "--max-pages"])
+def test_numeric_arguments_reject_non_integer_values(flag, capsys):
+    parser = build_parser()
+
+    with pytest.raises(SystemExit) as exc_info:
+        parser.parse_args(["--search", "Renault Clio", flag, "abc"])
+
+    assert exc_info.value.code == 2
+    captured = capsys.readouterr()
+    assert flag in captured.err
+```
+
+**原因**:  
+这能把“范围错误”和“类型错误”两类 CLI 失败路径都固定下来，减少后续重构时回归风险。
+
+---
+
+### 建议改进 (可选)
+
+- 可以把 `positive_int` 的报错信息写得更显式一些，例如包含“必须是整数且大于等于 1”，让用户一次性理解类型与范围要求。当前位置：`main.py:9`
+- 如果后续还有更多数值参数，继续复用 `positive_int` 这一模式是合理的，符合当前项目在 `build_parser()` 做 fail-fast 校验的约定。
+
+---
+
+### 验收条件核对
+
+- [x] `--concurrency 0` 或负数时，CLI 在解析阶段报错退出，错误信息包含“1 或更大”要求  
+  证据：`main.py:23`、`main.py:9`
+- [x] `--max-pages 0` 或负数时，CLI 在解析阶段报错退出，错误信息包含“1 或更大”要求  
+  证据：`main.py:29`、`main.py:9`
+- [x] 合法整数输入保持兼容，正常解析为整数传入 scraping 流程  
+  证据：`main.py:67`、`tests/test_cli_validation.py:32`
+- [x] 已移除 `concurrency` 运行时静默兜底  
+  证据：`utils/scraper.py:405` 仅保留 worker 数量与已发现页面数的合理裁剪，不再把非法 CLI 输入修正为 1；非法值已在 `argparse` 前置拦截
+
+---
+
+### 评分依据
+
+- **正确性（95/100）**: 实现与需求一致，fail-fast 行为正确，错误信息可操作，README 同步到位。
+- **测试质量（85/100）**: 已覆盖核心边界与成功路径，但缺少非整数错误路径测试。
+- **代码质量（95/100）**: 改动集中、命名清晰、结构简单，符合项目“在 `build_parser()` 做参数校验”的约定。
+- **安全性（90/100）**: 输入校验前移，降低非法参数进入 scraping 流程的风险，无新增注入或敏感信息问题。
+- **性能（90/100）**: 参数解析阶段校验几乎无成本，无额外性能负担。
+
+加权后总分：**91/100**
+
+---
+
+### 实现者自检确认
+
+- [ ] 实现者已执行编译/类型检查
+- [ ] 实现者已执行 Lint 检查
+- [ ] 实现者已运行相关测试
+- [x] 已提供测试文件并覆盖主要验收路径
+
+说明：我尝试在当前环境执行测试，但当前 shell 的默认 `python/python3` 指向损坏的 MSYS 解释器，而可用的 Windows Python 3.11 又未安装 `pytest`，因此无法在本地完成实际跑测复核。这属于环境阻塞，不影响对代码与测试内容本身的静态审核结论。
+
+---
+
+### 审核结论
+
+- [x] 通过 - 代码质量达标，可以进入人工审核
+- [ ] 需要修改 - 存在必须修复的问题
+- [ ] 阻塞 - 存在严重问题，需要重新设计
+
+**下一步行动**:  
+当前子任务 T-001 可以判定通过。建议在进入下一子任务前，补一条“非整数输入”测试以增强回归覆盖，但这不是当前达标的阻塞项。
+
+## Learnings
+
+- **模式**: 这个项目已明确采用“在 `main.py` 的 `build_parser()` 中用 `argparse` 做数值参数 fail-fast 校验”的模式，这和仓库 `CLAUDE.md` 约定一致。
+- **踩坑**: 当前审核环境里的默认 `python/python3` 仍然是损坏的 MSYS 解释器；即便找到 Windows Python 3.11，可执行测试还依赖额外安装 `pytest`。
+- **经验**: 对 CLI 数值参数，除了下界非法值测试，还应补齐“非整数输入”测试，这样类型错误与范围错误两类回归都能被锁住。

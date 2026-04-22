@@ -1,0 +1,87 @@
+## 审核报告
+
+### Issue
+- 编号: #2
+- 标题: Add CLI validation for numeric arguments
+- 迭代次数: 3
+
+---
+
+### 总体评价
+
+**评分: 96/100**
+
+当前子任务已达成验收条件：`tests/test_cli_validation.py` 对 `--concurrency` 和 `--max-pages` 的合法值、非法值、非整数输入以及 `--max-pages` 未提供时的默认行为都做了直接覆盖，并且通过 monkeypatch 显式验证了解析失败不会进入 scraping 逻辑，整体实现质量达标。
+
+---
+
+### 严重问题 (必须修复)
+
+无。
+
+---
+
+### 一般问题 (建议修复)
+
+#### 问题 1: “失败不进入 scraping” 目前只对 `--concurrency` 做了显式入口保护测试
+
+**位置**: `tests/test_cli_validation.py:82`
+
+**问题描述**:  
+当前 `test_invalid_concurrency_fails_before_scraping_starts` 已很好地锁定了“解析阶段失败即不会调用 `async_main()`”这一验收点，但同类断言还没有覆盖到 `--max-pages`。这不影响本子任务达标，因为验收条件并未要求两个参数都分别做入口保护断言；不过若后续有人改动参数定义，给 `--max-pages` 补一条对称测试会让回归保护更完整。
+
+**代码片段**:
+```python
+def test_invalid_concurrency_fails_before_scraping_starts(monkeypatch):
+    parser = build_parser()
+    async_main_mock = AsyncMock()
+    monkeypatch.setattr(main, "async_main", async_main_mock)
+
+    with pytest.raises(SystemExit) as exc_info:
+        args = parser.parse_args(["--search", "Renault Clio", "--concurrency", "0"])
+        asyncio.run(main.async_main(args))
+
+    assert exc_info.value.code == 2
+    async_main_mock.assert_not_called()
+```
+
+**建议修复**:
+```python
+def test_invalid_max_pages_fails_before_scraping_starts(monkeypatch):
+    parser = build_parser()
+    async_main_mock = AsyncMock()
+    monkeypatch.setattr(main, "async_main", async_main_mock)
+
+    with pytest.raises(SystemExit) as exc_info:
+        args = parser.parse_args(["--search", "Renault Clio", "--max-pages", "0"])
+        asyncio.run(main.async_main(args))
+
+    assert exc_info.value.code == 2
+    async_main_mock.assert_not_called()
+```
+
+**原因**: 这能把两个受约束参数的“fail fast”语义都单独锁住，降低未来回归风险。
+
+---
+
+### 建议改进 (可选)
+
+- 可以把 `test_valid_numeric_arguments_are_accepted` 拆成表格驱动，分别覆盖“只传 `--concurrency`”“只传 `--max-pages`”“两者同时传”的成功路径，回归定位会更直接。
+- 如果后续允许更多数值型 CLI 参数，建议继续沿用 `build_parser()` + `positive_int` + 独立解析测试的模式，不要把校验下沉到 scraping 流程。
+
+---
+
+### 审核结论
+
+- [x] 通过 - 代码质量达标，可以进入人工审核
+- [ ] 需要修改 - 存在必须修复的问题
+- [ ] 阻塞 - 存在严重问题，需要重新设计
+
+**下一步行动**:  
+当前 T-002 可以判定通过，建议进入下一子任务或人工审核；若希望进一步增强回归保护，可补一条 `--max-pages` 的“解析失败不进入 scraping”对称测试。
+
+## Learnings
+
+- **模式**: 这个项目对 CLI 数值参数的正确模式已经很明确：在 `main.py:16` 的 `build_parser()` 中完成 fail-fast 校验，在 `tests/test_cli_validation.py` 中直接围绕 `parser.parse_args(...)` 验证成功与失败路径。
+- **踩坑**: `Read` 工具读普通文本文件时不需要传 PDF `pages` 参数；错误传值会直接报参数错误。
+- **经验**: 审核 argparse 相关子任务时，不能只看“有无报错测试”，还要逐条核对合法值、非法值、默认值以及“失败不会进入业务逻辑”这四类验收点。
